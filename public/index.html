@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pointing Poker</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface2: #334155;
+    --accent: #6366f1;
+    --accent-hover: #818cf8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --radius: 12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  header {
+    width: 100%;
+    padding: 20px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--surface2);
+  }
+
+  .logo {
+    font-size: 1.5rem;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .room-badge {
+    background: var(--surface);
+    padding: 8px 16px;
+    border-radius: var(--radius);
+    font-family: monospace;
+    font-size: 1.1rem;
+    letter-spacing: 2px;
+    cursor: pointer;
+    border: 1px solid var(--surface2);
+    transition: border-color 0.2s;
+  }
+  .room-badge:hover { border-color: var(--accent); }
+  .room-badge .label { font-size: 0.7rem; color: var(--muted); letter-spacing: 0; display: block; }
+
+  .container { width: 100%; max-width: 900px; padding: 32px; flex: 1; }
+
+  /* Lobby */
+  #lobby {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 70vh;
+    gap: 32px;
+  }
+
+  .lobby-title {
+    font-size: 2.5rem;
+    font-weight: 800;
+    text-align: center;
+    background: linear-gradient(135deg, var(--accent), #a78bfa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .lobby-subtitle { color: var(--muted); text-align: center; margin-top: -16px; }
+
+  .lobby-cards {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .lobby-card {
+    background: var(--surface);
+    border: 1px solid var(--surface2);
+    border-radius: var(--radius);
+    padding: 32px;
+    width: 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .lobby-card h2 { font-size: 1.2rem; }
+  .lobby-card p { color: var(--muted); font-size: 0.85rem; }
+
+  input, .btn {
+    padding: 12px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--surface2);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 1rem;
+    outline: none;
+    width: 100%;
+    transition: border-color 0.2s;
+  }
+  input:focus { border-color: var(--accent); }
+
+  .btn {
+    background: var(--accent);
+    border: none;
+    cursor: pointer;
+    font-weight: 600;
+    text-align: center;
+    transition: background 0.2s;
+  }
+  .btn:hover { background: var(--accent-hover); }
+  .btn.secondary { background: var(--surface2); }
+  .btn.secondary:hover { background: #475569; }
+  .btn.success { background: var(--green); }
+  .btn.success:hover { background: #16a34a; }
+  .btn.amber { background: var(--amber); color: #000; }
+  .btn.amber:hover { background: #d97706; }
+
+  .error { color: #f87171; font-size: 0.85rem; min-height: 20px; }
+
+  /* Game room */
+  #game { display: none; }
+
+  .ticket-bar {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .ticket-bar input { flex: 1; background: var(--bg); }
+  .ticket-bar .ticket-label { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+  .ticket-display {
+    font-size: 1.1rem;
+    font-weight: 600;
+    flex: 1;
+  }
+
+  .section-title {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  /* Point cards */
+  .cards {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 32px;
+    justify-content: center;
+  }
+
+  .card {
+    width: 64px;
+    height: 88px;
+    background: var(--surface);
+    border: 2px solid var(--surface2);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+    user-select: none;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-4px); }
+  .card.selected {
+    border-color: var(--accent);
+    background: var(--accent);
+    transform: translateY(-6px);
+    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.3);
+  }
+
+  /* Members table */
+  .members-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 32px;
+    justify-content: center;
+  }
+
+  .member-card {
+    background: var(--surface);
+    border: 1px solid var(--surface2);
+    border-radius: var(--radius);
+    padding: 16px 24px;
+    min-width: 140px;
+    text-align: center;
+    transition: border-color 0.3s;
+  }
+
+  .member-card.voted { border-color: var(--green); }
+  .member-card.facilitator { border-color: var(--amber); }
+
+  .member-name {
+    font-weight: 600;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .member-tag {
+    font-size: 0.6rem;
+    background: var(--amber);
+    color: #000;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-weight: 700;
+  }
+
+  .member-vote {
+    font-size: 1.5rem;
+    font-weight: 800;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .vote-hidden {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--surface2);
+  }
+  .vote-hidden.cast { background: var(--green); }
+
+  .vote-value { color: var(--accent-hover); }
+
+  /* Stats */
+  .stats-bar {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    margin-bottom: 24px;
+    display: flex;
+    gap: 32px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .stat {
+    text-align: center;
+  }
+  .stat-value {
+    font-size: 1.8rem;
+    font-weight: 800;
+    color: var(--accent-hover);
+  }
+  .stat-label {
+    font-size: 0.75rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .consensus-banner {
+    background: linear-gradient(135deg, #22c55e22, #22c55e11);
+    border: 1px solid var(--green);
+    border-radius: var(--radius);
+    padding: 16px;
+    text-align: center;
+    margin-bottom: 24px;
+    font-weight: 600;
+    color: var(--green);
+    font-size: 1.1rem;
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    margin-bottom: 32px;
+  }
+  .controls .btn { width: auto; padding: 12px 32px; }
+
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    padding: 12px 24px;
+    border-radius: var(--radius);
+    font-size: 0.9rem;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Pointing Poker</div>
+  <div id="roomInfo" style="display:none">
+    <div class="room-badge" onclick="copyRoomCode()" title="Click to copy room code">
+      <span class="label">ROOM CODE</span>
+      <span id="roomCodeDisplay"></span>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+  <!-- LOBBY -->
+  <div id="lobby">
+    <div class="lobby-title">Pointing Poker</div>
+    <p class="lobby-subtitle">Real-time story point estimation for your team</p>
+    <div class="lobby-cards">
+      <div class="lobby-card">
+        <h2>Create Room</h2>
+        <p>Start a new session as the facilitator</p>
+        <input id="createName" placeholder="Your name" maxlength="20">
+        <input id="roomNameInput" placeholder="Session name (optional)" maxlength="40">
+        <button class="btn" onclick="createRoom()">Create Room</button>
+        <div class="error" id="createError"></div>
+      </div>
+      <div class="lobby-card">
+        <h2>Join Room</h2>
+        <p>Enter a room code to join an existing session</p>
+        <input id="joinName" placeholder="Your name" maxlength="20">
+        <input id="joinCode" placeholder="Room code" maxlength="6" style="text-transform:uppercase; letter-spacing:2px; font-family:monospace;">
+        <button class="btn secondary" onclick="joinRoom()">Join Room</button>
+        <div class="error" id="joinError"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME ROOM -->
+  <div id="game">
+    <div class="ticket-bar" id="ticketBar"></div>
+
+    <div class="section-title">Your Vote</div>
+    <div class="cards" id="pointCards"></div>
+
+    <div id="controlsArea"></div>
+
+    <div id="statsArea"></div>
+
+    <div class="section-title">Team (<span id="memberCount">0</span>)</div>
+    <div class="members-grid" id="membersGrid"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const socket = io();
+const POINTS = [1, 2, 3, 5, 8, 13, 21, "?"];
+
+let myVote = null;
+let roomId = null;
+let isFacilitator = false;
+
+// Lobby actions
+function createRoom() {
+  const name = document.getElementById("createName").value.trim();
+  if (!name) return (document.getElementById("createError").textContent = "Enter your name");
+  const roomName = document.getElementById("roomNameInput").value.trim();
+  socket.emit("create-room", { roomName, userName: name }, (res) => {
+    if (res.ok) enterGame(res.roomId);
+    else document.getElementById("createError").textContent = res.error;
+  });
+}
+
+function joinRoom() {
+  const name = document.getElementById("joinName").value.trim();
+  const code = document.getElementById("joinCode").value.trim();
+  if (!name) return (document.getElementById("joinError").textContent = "Enter your name");
+  if (!code) return (document.getElementById("joinError").textContent = "Enter a room code");
+  socket.emit("join-room", { roomId: code, userName: name }, (res) => {
+    if (res.ok) enterGame(res.roomId);
+    else document.getElementById("joinError").textContent = res.error;
+  });
+}
+
+// Enter key support
+document.getElementById("createName").addEventListener("keydown", (e) => { if (e.key === "Enter") createRoom(); });
+document.getElementById("roomNameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") createRoom(); });
+document.getElementById("joinName").addEventListener("keydown", (e) => { if (e.key === "Enter") joinRoom(); });
+document.getElementById("joinCode").addEventListener("keydown", (e) => { if (e.key === "Enter") joinRoom(); });
+
+function enterGame(id) {
+  roomId = id;
+  document.getElementById("lobby").style.display = "none";
+  document.getElementById("game").style.display = "block";
+  document.getElementById("roomInfo").style.display = "block";
+  document.getElementById("roomCodeDisplay").textContent = id;
+}
+
+// Voting
+function vote(value) {
+  if (myVote === value) {
+    myVote = null;
+    socket.emit("vote", null);
+  } else {
+    myVote = value;
+    socket.emit("vote", value);
+  }
+  renderCards();
+}
+
+function renderCards(revealed) {
+  const container = document.getElementById("pointCards");
+  container.innerHTML = POINTS.map(
+    (p) => `<div class="card ${myVote === p ? "selected" : ""} ${revealed ? "disabled" : ""}"
+              onclick="${revealed ? "" : "vote(" + (typeof p === "string" ? "'" + p + "'" : p) + ")"}"
+              style="${revealed ? "opacity:0.5;pointer-events:none" : ""}">${p}</div>`
+  ).join("");
+}
+
+function copyRoomCode() {
+  navigator.clipboard.writeText(roomId).then(() => showToast("Room code copied!"));
+}
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2000);
+}
+
+// Room state updates
+socket.on("room-update", (state) => {
+  isFacilitator = state.members.find((m) => m.id === socket.id)?.isFacilitator || false;
+
+  // Ticket bar
+  const ticketBar = document.getElementById("ticketBar");
+  if (isFacilitator) {
+    ticketBar.innerHTML = `
+      <span class="ticket-label">Ticket:</span>
+      <input id="ticketInput" placeholder="e.g. JIRA-1234 - User login flow"
+             value="${state.currentTicket || ""}"
+             onchange="socket.emit('set-ticket', this.value)">`;
+  } else {
+    ticketBar.innerHTML = `
+      <span class="ticket-label">Ticket:</span>
+      <span class="ticket-display">${state.currentTicket || '<span style="color:var(--muted)">Waiting for facilitator...</span>'}</span>`;
+  }
+
+  // Cards
+  if (state.revealed) {
+    const me = state.members.find((m) => m.id === socket.id);
+    myVote = me?.vote ?? null;
+  }
+  renderCards(state.revealed);
+
+  // Controls (facilitator only)
+  const controlsArea = document.getElementById("controlsArea");
+  if (isFacilitator) {
+    const votedCount = state.members.filter((m) => m.voted).length;
+    const totalCount = state.members.length;
+    if (state.revealed) {
+      controlsArea.innerHTML = `
+        <div class="controls">
+          <button class="btn amber" onclick="socket.emit('reset')">New Round</button>
+        </div>`;
+    } else {
+      controlsArea.innerHTML = `
+        <div class="controls">
+          <button class="btn success" onclick="socket.emit('reveal')">
+            Reveal Votes (${votedCount}/${totalCount})
+          </button>
+        </div>`;
+    }
+  } else {
+    controlsArea.innerHTML = state.revealed
+      ? '<p style="text-align:center;color:var(--muted);margin-bottom:24px">Waiting for facilitator to start new round...</p>'
+      : '<p style="text-align:center;color:var(--muted);margin-bottom:24px">Waiting for facilitator to reveal...</p>';
+  }
+
+  // Stats
+  const statsArea = document.getElementById("statsArea");
+  if (state.revealed && state.stats) {
+    const s = state.stats;
+    statsArea.innerHTML = `
+      ${s.consensus ? '<div class="consensus-banner">Consensus! The team agrees.</div>' : ""}
+      <div class="stats-bar">
+        <div class="stat">
+          <div class="stat-value">${s.average}</div>
+          <div class="stat-label">Average</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value">${s.mode.join(", ")}</div>
+          <div class="stat-label">Most Common</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value">${s.totalVotes}/${s.totalMembers}</div>
+          <div class="stat-label">Voted</div>
+        </div>
+      </div>`;
+  } else {
+    statsArea.innerHTML = "";
+  }
+
+  // Members
+  document.getElementById("memberCount").textContent = state.members.length;
+  const grid = document.getElementById("membersGrid");
+  grid.innerHTML = state.members
+    .map((m) => {
+      const classes = [
+        "member-card",
+        m.voted ? "voted" : "",
+        m.isFacilitator ? "facilitator" : "",
+      ].filter(Boolean).join(" ");
+
+      let voteDisplay;
+      if (state.revealed) {
+        voteDisplay = m.vote !== null
+          ? `<span class="vote-value">${m.vote}</span>`
+          : '<span style="color:var(--muted)">-</span>';
+      } else {
+        voteDisplay = `<div class="vote-hidden ${m.voted ? "cast" : ""}"></div>`;
+      }
+
+      return `
+        <div class="${classes}">
+          <div class="member-name">
+            ${m.name}
+            ${m.isFacilitator ? '<span class="member-tag">HOST</span>' : ""}
+          </div>
+          <div class="member-vote">${voteDisplay}</div>
+        </div>`;
+    })
+    .join("");
+});
+</script>
+</body>
+</html>
